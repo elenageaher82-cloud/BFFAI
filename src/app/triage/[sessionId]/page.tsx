@@ -10,7 +10,7 @@ import { UrgencyBadge } from "@/components/ui/Badge";
 import { useAppStore } from "@/lib/store";
 import { useAvatarStore } from "@/lib/avatarStore";
 import { useSpeechRecognition } from "@/lib/useSpeechRecognition";
-import { assessUrgency, defaultFlow } from "@/lib/triageFlow";
+import { assessUrgency, defaultFlow, PRIORITY_NODE_ID, resolveNextNode } from "@/lib/triageFlow";
 import type { FlowNode } from "@/types";
 
 function FlowContent({ sessionId }: { sessionId: string }) {
@@ -28,6 +28,8 @@ function FlowContent({ sessionId }: { sessionId: string }) {
   const spokenNodeId = useRef<string | null>(null);
 
   const node: FlowNode | undefined = session ? defaultFlow[session.currentNodeId] : undefined;
+  const priorityAlreadyTriggered =
+    session?.pathMarkers.some((m) => m.nodeId === PRIORITY_NODE_ID) ?? false;
 
   const { listening, supported, start } = useSpeechRecognition((text) => setFreeText(text));
   useEffect(() => setListening(listening), [listening, setListening]);
@@ -76,11 +78,11 @@ function FlowContent({ sessionId }: { sessionId: string }) {
     const assessment = assessUrgency(text);
     if (assessment.scoreDelta) bumpUrgency(session.id, assessment.scoreDelta);
 
-    const projectedScore = session.urgencyScore + assessment.scoreDelta;
-    const nextId =
-      assessment.triggersPriority || projectedScore >= 50
-        ? "priority-trigger"
-        : node.next ?? "summary";
+    const nextId = resolveNextNode({
+      proposedNext: node.next ?? "summary",
+      projectedScore: session.urgencyScore + assessment.scoreDelta,
+      priorityAlreadyTriggered,
+    });
 
     setFreeText("");
     advanceTo(nextId);
@@ -100,8 +102,11 @@ function FlowContent({ sessionId }: { sessionId: string }) {
       urgencyDelta: option.urgencyWeight,
     });
 
-    const projectedScore = session.urgencyScore + (option.urgencyWeight ?? 0);
-    const nextId = projectedScore >= 50 && option.next !== "priority-trigger" ? "priority-trigger" : option.next;
+    const nextId = resolveNextNode({
+      proposedNext: option.next,
+      projectedScore: session.urgencyScore + (option.urgencyWeight ?? 0),
+      priorityAlreadyTriggered,
+    });
     advanceTo(nextId);
   }
 

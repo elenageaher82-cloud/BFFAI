@@ -124,12 +124,44 @@ export function assessUrgency(text: string): UrgencyAssessment {
   return {
     scoreDelta,
     matchedTerms,
-    triggersPriority: scoreDelta >= 50,
+    triggersPriority: scoreDelta >= PRIORITY_THRESHOLD,
   };
 }
 
+/** Running urgency score at which a session is escalated to the priority flow. */
+export const PRIORITY_THRESHOLD = 50;
+
+export const PRIORITY_NODE_ID = "priority-trigger";
+
+/**
+ * Picks the node to move to after an answer. A session crossing the priority
+ * threshold is routed through the priority-trigger node exactly once: the score
+ * never drops back below the threshold, so without the `priorityAlreadyTriggered`
+ * guard every later answer would bounce the patient back into the priority node
+ * and they could never reach the summary.
+ */
+export function resolveNextNode({
+  proposedNext,
+  projectedScore,
+  priorityAlreadyTriggered,
+}: {
+  proposedNext: string;
+  projectedScore: number;
+  priorityAlreadyTriggered: boolean;
+}): string {
+  if (priorityAlreadyTriggered) {
+    return proposedNext === PRIORITY_NODE_ID
+      ? defaultFlow[PRIORITY_NODE_ID].next!
+      : proposedNext;
+  }
+  if (proposedNext === PRIORITY_NODE_ID || projectedScore >= PRIORITY_THRESHOLD) {
+    return PRIORITY_NODE_ID;
+  }
+  return proposedNext;
+}
+
 export function urgencyLevelForScore(score: number): "routine" | "elevated" | "priority" {
-  if (score >= 50) return "priority";
+  if (score >= PRIORITY_THRESHOLD) return "priority";
   if (score >= 20) return "elevated";
   return "routine";
 }
