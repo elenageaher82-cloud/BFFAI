@@ -15,9 +15,22 @@ adaptive, intent-driven triage engine.
 - `qrcode` for generating QR entry points that load pre-configured treatment protocols
 
 This is a self-contained demo/reference build: there is no backend server, so "compliance with
-health data standards" is out of scope for this iteration — data lives only in the browser's
-`localStorage` and nothing is transmitted to a third party. Wiring the same store interface to a
+health data standards" is out of scope for this iteration. Wiring the same store interface to a
 real backend (e.g. Postgres + an authenticated API) would be the next step for production use.
+
+### Privacy
+
+Do not enter real patient information in this demo.
+
+- **Stored data** (profiles, triage answers, notes, bookings) is kept unencrypted in the browser's
+  `localStorage`. The app has no server of its own to send it to.
+- **Voice input** uses the browser's `SpeechRecognition` API. Some browsers, including Chrome,
+  normally send the recorded audio to the browser vendor's servers for transcription, so spoken
+  health information can leave the device. Typing instead avoids this.
+- **Voice output** uses the browser's `SpeechSynthesis` API. Some voices (e.g. Chrome's "Google"
+  voices) are generated remotely, in which case the text the avatar speaks, such as triage
+  questions and protocol names, is sent to the voice provider. The app does not currently
+  restrict itself to on-device voices.
 
 ## Key screens
 
