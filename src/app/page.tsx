@@ -11,6 +11,7 @@ import { useAppStore } from "@/lib/store";
 import { useShallow } from "zustand/react/shallow";
 import { useAvatarStore } from "@/lib/avatarStore";
 import { useSpeechRecognition } from "@/lib/useSpeechRecognition";
+import { assessUrgency, resolveNextNode } from "@/lib/triageFlow";
 
 function GreetingContent() {
   const router = useRouter();
@@ -22,6 +23,7 @@ function GreetingContent() {
   const updateSession = useAppStore((s) => s.updateSession);
   const appendTranscript = useAppStore((s) => s.appendTranscript);
   const setClinicalField = useAppStore((s) => s.setClinicalField);
+  const bumpUrgency = useAppStore((s) => s.bumpUrgency);
   const programs = useAppStore(useShallow((s) => s.programs.filter((p) => p.active)));
 
   const { setDock, speak, setListening } = useAvatarStore();
@@ -59,7 +61,18 @@ function GreetingContent() {
       });
       appendTranscript(session.id, { speaker: "patient", text: complaint.trim(), nodeId: "start" });
       setClinicalField(session.id, { key: "chiefComplaint", label: "Chief complaint", value: complaint.trim() });
-      updateSession(session.id, { chiefComplaint: complaint.trim(), currentNodeId: "symptom-onset" });
+      // Score the greeting answer like any other free-text answer, so urgent
+      // language here reaches the priority screen instead of being skipped.
+      const { scoreDelta } = assessUrgency(complaint.trim());
+      if (scoreDelta) bumpUrgency(session.id, scoreDelta);
+      updateSession(session.id, {
+        chiefComplaint: complaint.trim(),
+        currentNodeId: resolveNextNode({
+          proposedNext: "symptom-onset",
+          projectedScore: session.urgencyScore + scoreDelta,
+          priorityAlreadyTriggered: false,
+        }),
+      });
     }
     router.push(`/triage/${session.id}`);
   }

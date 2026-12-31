@@ -10,7 +10,14 @@ import { UrgencyBadge } from "@/components/ui/Badge";
 import { useAppStore } from "@/lib/store";
 import { useAvatarStore } from "@/lib/avatarStore";
 import { useSpeechRecognition } from "@/lib/useSpeechRecognition";
-import { assessUrgency, defaultFlow, PRIORITY_NODE_ID, resolveNextNode } from "@/lib/triageFlow";
+import { EmergencyHelp } from "@/components/EmergencyHelp";
+import {
+  assessUrgency,
+  defaultFlow,
+  mentionsSelfHarm,
+  PRIORITY_NODE_ID,
+  resolveNextNode,
+} from "@/lib/triageFlow";
 import type { FlowNode } from "@/types";
 
 function FlowContent({ sessionId }: { sessionId: string }) {
@@ -30,6 +37,9 @@ function FlowContent({ sessionId }: { sessionId: string }) {
   const node: FlowNode | undefined = session ? defaultFlow[session.currentNodeId] : undefined;
   const priorityAlreadyTriggered =
     session?.pathMarkers.some((m) => m.nodeId === PRIORITY_NODE_ID) ?? false;
+  const showCrisis =
+    session?.transcript.some((t) => t.speaker === "patient" && mentionsSelfHarm(t.text)) ?? false;
+  const showEmergencyReminder = priorityAlreadyTriggered || showCrisis;
 
   const { listening, supported, start } = useSpeechRecognition((text) => setFreeText(text));
   useEffect(() => setListening(listening), [listening, setListening]);
@@ -47,12 +57,10 @@ function FlowContent({ sessionId }: { sessionId: string }) {
     speak(node.prompt, expression);
     appendTranscript(session.id, { speaker: "triana", text: node.prompt, nodeId: node.id });
 
+    // The priority screen waits for the patient to continue: it carries
+    // emergency guidance that an auto-advance would hide before it's read.
     if (node.kind === "priority-trigger") {
       appendPathMarker(session.id, { nodeId: node.id, nodeLabel: "Priority flow triggered" });
-      const timer = setTimeout(() => {
-        advanceTo(node.next!);
-      }, 3200);
-      return () => clearTimeout(timer);
     }
     if (node.kind === "end") {
       completeSession(session.id);
@@ -120,6 +128,11 @@ function FlowContent({ sessionId }: { sessionId: string }) {
         <TrianaAvatar variant="stage" className="max-w-[200px]" />
         <h1 className="mt-6 text-2xl font-semibold text-forest-900">Check-in complete</h1>
         <p className="mt-2 text-sm text-muted">{node.prompt}</p>
+        {showEmergencyReminder && (
+          <div className="mt-6 text-left">
+            <EmergencyHelp showCrisis={showCrisis} compact />
+          </div>
+        )}
         <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
           <Button onClick={() => router.push(`/handoff/${session.id}`)}>View summary report</Button>
           <Button variant="secondary" onClick={() => router.push("/booking")}>
@@ -148,12 +161,21 @@ function FlowContent({ sessionId }: { sessionId: string }) {
         <UrgencyBadge urgency={session.urgency} />
       </div>
 
+      {showEmergencyReminder && node?.kind !== "priority-trigger" && (
+        <div className="mb-4">
+          <EmergencyHelp showCrisis={showCrisis} compact />
+        </div>
+      )}
+
       {node?.kind === "priority-trigger" ? (
         <Card className="border-alert/40">
-          <CardBody className="text-center">
-            <p className="text-lg font-semibold text-alert">⚠ Priority flow triggered</p>
-            <p className="mt-2 text-sm text-forest-900">{node.prompt}</p>
-            <p className="mt-4 text-xs text-muted">Connecting you to urgent guidance…</p>
+          <CardBody className="space-y-4 text-center">
+            <p className="text-lg font-semibold text-alert">⚠ This could be serious</p>
+            <p className="text-sm text-forest-900">{node.prompt}</p>
+            <EmergencyHelp showCrisis={showCrisis} />
+            <Button variant="ghost" onClick={() => advanceTo(node.next!)}>
+              Continue my check-in
+            </Button>
           </CardBody>
         </Card>
       ) : (

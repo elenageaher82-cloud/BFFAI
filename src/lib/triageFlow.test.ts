@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import {
   assessUrgency,
   defaultFlow,
+  mentionsSelfHarm,
   PRIORITY_NODE_ID,
   PRIORITY_THRESHOLD,
   resolveNextNode,
 } from "./triageFlow.ts";
+import { emergencyContacts } from "./emergency.ts";
 
 test("routes to the priority node the first time the threshold is crossed", () => {
   assert.equal(
@@ -87,4 +89,28 @@ test("a routine patient never enters priority", () => {
   );
   assert.ok(!visited.includes(PRIORITY_NODE_ID));
   assert.equal(visited.at(-1), "summary");
+});
+
+test("the priority message names the emergency service and promises no contact", () => {
+  const prompt = defaultFlow[PRIORITY_NODE_ID].prompt;
+  assert.match(prompt, new RegExp(emergencyContacts.emergency.name));
+  assert.match(prompt, /can't contact anyone/);
+  assert.doesNotMatch(prompt, /alerting|notif|right away|will call/i);
+});
+
+test("self-harm detection covers common phrasings", () => {
+  for (const text of [
+    "I feel suicidal",
+    "thinking about suicide",
+    "I want to kill myself",
+    "I want to end my life",
+    "I've been self-harming",
+    "self harm",
+    "I keep hurting myself",
+    "I just want to die",
+  ]) {
+    assert.ok(mentionsSelfHarm(text), text);
+    assert.ok(assessUrgency(text).triggersPriority, `${text} should trigger priority`);
+  }
+  assert.ok(!mentionsSelfHarm("sore throat and a cough"));
 });

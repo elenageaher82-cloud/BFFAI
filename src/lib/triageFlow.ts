@@ -1,4 +1,6 @@
 import type { FlowNode } from "@/types";
+// Relative path (not "@/lib/...") so the Node test runner can resolve it.
+import { emergencyContacts } from "./emergency.ts";
 
 /**
  * Default adaptive triage flow graph. Practitioners/admins can define
@@ -56,8 +58,9 @@ export const defaultFlow: Record<string, FlowNode> = {
   "priority-trigger": {
     id: "priority-trigger",
     kind: "priority-trigger",
-    prompt:
-      "Based on what you've told me, this needs urgent attention. I'm flagging your case as priority and alerting a practitioner right away.",
+    // Must not promise that anyone is contacted: nothing is sent to a
+    // practitioner, and a patient waiting for a call back could lose time.
+    prompt: `Based on what you've told me, this could be serious. If this is an emergency or you feel unsafe, call ${emergencyContacts.emergency.name} now. I've marked your check-in as priority, but I can't contact anyone for you.`,
     next: "clinical-detail",
   },
   history: {
@@ -94,12 +97,20 @@ export const defaultFlow: Record<string, FlowNode> = {
  * urgent language even when the patient didn't pick the flagged option, and
  * can promote a session straight into the priority flow.
  */
+const SELF_HARM_PATTERN =
+  /suicid|kill(ing)? myself|end(ing)? (it all|my life)|want to die|self[- ]?harm|hurt(ing)? myself/i;
+
+/** True when free text suggests self-harm risk, so crisis support should be shown. */
+export function mentionsSelfHarm(text: string): boolean {
+  return SELF_HARM_PATTERN.test(text);
+}
+
 const URGENT_KEYWORDS: { term: RegExp; weight: number }[] = [
   { term: /can'?t breathe|difficulty breathing|shortness of breath/i, weight: 60 },
   { term: /chest pain|crushing pain/i, weight: 55 },
   { term: /severe bleeding|won'?t stop bleeding/i, weight: 55 },
   { term: /unconscious|passed out|fainted/i, weight: 55 },
-  { term: /suicidal|want to die|self harm/i, weight: 70 },
+  { term: SELF_HARM_PATTERN, weight: 70 },
   { term: /stroke|slurred speech|numb(ness)? (on |in )?(one side|face)/i, weight: 60 },
   { term: /severe|unbearable|worst pain/i, weight: 20 },
   { term: /emergency|urgent|help now/i, weight: 25 },
